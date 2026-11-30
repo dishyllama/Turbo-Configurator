@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Turbo Configurator</title>
+<meta name="description" content="Make, shape and vary turbo flutter sounds, then save them as WAV files.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a single-column workbench: source and waveform, then tone controls, then variations */
+:root{color-scheme:light;--bg:#edf1f4;--panel:#fff;--fg:#14202b;--mute:#566775;--line:#cdd7df;--accent:#c2440e;--on:#fff;--wave:#6d8595;--sel:#c2440e1f;
+--head:'Barlow Condensed',sans-serif;--body:'Barlow',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0f161d;--panel:#18222c;--fg:#e8eef2;--mute:#9aabb8;--line:#2c3b48;--accent:#ff7a3d;--on:#17100c;--wave:#7f9cb0;--sel:#ff7a3d26;color-scheme:dark}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 48px}
+main{max-width:860px;margin:0 auto;display:grid;gap:16px}
+h1{font:700 44px/1 var(--head);margin:0;text-transform:uppercase;letter-spacing:.02em}
+h1 span{color:var(--accent)}
+h2{font:700 24px/1.1 var(--head);margin:0;text-transform:uppercase;letter-spacing:.03em}
+h3{font:600 16px var(--body);margin:4px 0 0}
+p{margin:0;max-width:65ch}.mute{color:var(--mute);font-size:14px}
+#dnBox{display:grid;gap:12px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;display:grid;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.file{font:600 15px var(--body);background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:8px 14px;cursor:pointer}
+button:hover,.file:hover{border-color:var(--accent)}
+button.go{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:focus-visible,.file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+canvas{width:100%;height:120px;display:block;touch-action:none;cursor:crosshair;border:1px solid var(--line);border-radius:4px}
+.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 24px}
+label.k{display:grid;grid-template-columns:1fr auto;font-weight:500;font-size:15px}
+label.k .v{display:flex;align-items:baseline;justify-content:flex-end;gap:3px;font:600 13px var(--mono);color:var(--accent)}
+label.k .v input{width:7ch;text-align:right;font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px dashed var(--accent);border-radius:0;padding:0 2px;-moz-appearance:textfield;appearance:textfield}
+label.k .v input::-webkit-inner-spin-button,label.k .v input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+label.k input{grid-column:1/-1;width:100%;accent-color:var(--accent)}
+input[type=number]{width:88px;font:14px var(--mono);background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:6px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:6px}
+li b{flex:1;min-width:120px;font:600 14px var(--mono)}
+#msg{min-height:24px;font-weight:500}
+footer{text-align:center;font-size:11px;color:var(--mute);margin-top:8px}
+</style>
+<style>body{margin:0}[hidden]{display:none!important}:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}</style>
+</head>
+<body>
+
+<main>
+<header><h1><span data-t="titleMain"></span> <span data-t="titleAccent"></span></h1>
+<p data-t="intro"></p></header>
+
+<section><h2 data-t="sourceHeading"></h2>
+<div class="row">
+<label class="file"><span data-t="loadButton"></span><input type="file" id="file" accept="audio/*,video/*"></label>
+<button id="useSynth" aria-pressed="true" data-t="synthButton"></button>
+</div>
+<p class="mute" data-t="sourceNote"></p>
+<div id="synthBox" class="knobs"></div>
+<canvas id="wave" data-aria="waveAria"></canvas>
+<div class="row">
+<label><span data-t="startLabel"></span> <input type="number" id="start" step="0.01" min="0"></label>
+<label><span data-t="endLabel"></span> <input type="number" id="end" step="0.01" min="0"></label>
+<button id="playRaw" data-t="playRawButton"></button>
+</div>
+<p class="mute" data-t="waveNote"></p>
+<div id="dnBox" hidden>
+<h3 data-t="dnHeading"></h3>
+<p class="mute" data-t="dnNote"></p>
+<div class="knobs" id="dnKnobs"></div>
+<div class="row"><button id="playClean" data-t="playCleanButton"></button></div>
+</div>
+</section>
+
+<section><h2 data-t="shapeHeading"></h2>
+<div class="row" id="presets"></div>
+<p class="mute" data-t="shapeCustomNote"></p>
+<h3 data-t="shapeToneHeading"></h3>
+<div class="knobs" id="shapeBox"></div>
+<h3 data-t="shapeTimeHeading"></h3>
+<p class="mute" data-t="shapeTimeNote"></p>
+<div class="knobs" id="shapeTime"></div>
+<h3 data-t="shapeFxHeading"></h3>
+<p class="mute" data-t="shapeFxNote"></p>
+<div class="knobs" id="shapeFx"></div>
+<div class="row"><button class="go" id="play" data-t="playButton"></button><button id="stop" data-t="stopButton"></button><button id="save" data-t="saveButton"></button></div>
+</section>
+
+<section><h2 data-t="varHeading"></h2>
+<p class="mute" data-t="varNote"></p>
+<div class="knobs" id="varBox"></div>
+<div class="row"><button class="go" id="make" data-t="makeButton"></button><button id="rand" data-t="randButton"></button><button id="zip" data-t="zipButton"></button></div>
+<ul id="list"></ul>
+<p class="mute" data-t="randNote"></p>
+</section>
+<p id="msg" role="status"></p>
+<footer data-t="madeBy"></footer>
+</main>
+<script>
+
+const TEXT={
+ /* Page */
+ pageTitle:'Turbo Configurator',
+ pageDescription:'Make, shape and vary turbo flutter sounds, then save them as WAV files.',
+ titleMain:'Turbo',            
+ titleAccent:'Configurator',            
+ intro:'Build a turbo flutter, OR DIE',
+
+ 
+ sourceHeading:'Sound source',
+ loadButton:'Load a recording',
+ synthButton:'Use synth starter',
+ sourceNote:"A clean recording of a real flutter is the best starting point. The synth starter is generated from noise and can sound less natural. Your recording is processed in your browser and this app doesn't upload it.",
+ waveAria:'Waveform. Drag to select the flutter, or use the start and end boxes.',
+ startLabel:'Start',
+ endLabel:'End',
+ playRawButton:'Play untreated selection',
+ waveNote:'Drag across the waveform so only the flutter is selected. Recordings can be up to 8 seconds; the synth starter can run longer.',
+ dnHeading:'Clean up recording',
+ dnNote:'Reduces steady background noise like engine drone and wind. It learns the noise from the quietest parts of the whole file, so load the full clip before trimming. It starts off. To try it, set noise reduction to about 40 and wind reduction to about 25, then use "Play denoised selection" to compare with the untreated one.',
+ playCleanButton:'Play denoised selection',
+ dnLabels:{amt:'Noise reduction',wind:'Wind and gust reduction',sens:'Noise sensitivity'},
+
+ 
+ shapeHeading:'Shape the sound',
+ shapeCustomNote:'Custom starts with no filters, so it plays and saves your sound as it is. Move any slider to make it your own. Press Custom again to clear your changes.',
+ shapeToneHeading:'Tone and level',
+ shapeTimeHeading:'Speed, tempo and pitch',
+ shapeTimeNote:'Speed changes pitch and tempo together, like tape. Tempo changes only how fast the pulses come, and Pitch changes only how high or low it sounds. The further from 100%, the more processed it can sound.',
+ shapeFxHeading:'Character and space',
+ shapeFxNote:'Pulse contrast deepens the gaps between flutters (negative values fill them in). Slow-down lowers pitch and pulse rate toward the end. Room echo adds a tail after the sound.',
+ playButton:'Play shaped sound',
+ stopButton:'Stop',
+ saveButton:'Save WAV',
+
+
+ varHeading:'Variations',
+ varNote:"Small changes to speed, pulse timing and strength, so repeat blowoffs don't sound identical. Speed changes shift pitch too. Tone, weak pulses and length add more variety.",
+ makeButton:'Make new variations',
+ randButton:'Play a random one',
+ zipButton:'Save all as ZIP',
+ randNote:'"Play a random one" never repeats the last pick. It previews rotation here',
+ listPlay:'Play',               // button on each variation row
+ listSave:'Save',               // button on each variation row
+ secondsUnit:' s',              // shown after each variation's length
+
+ /* Footer */
+ madeBy:'Made By DeNard',
+
+ /* Status messages (shown under the panels) */
+ msgReading:'Reading {name}…',
+ msgTooLong:'That file is over 10 minutes. Trim it to a shorter clip and load it again.',
+ msgTooShort:'That clip is too short. Load at least 0.3 seconds of audio.',
+ msgLoaded:'Loaded {name}. Drag on the waveform to select just the flutter. Noise reduction is off; turn it up under Clean up recording if you need it.',
+ msgReadError:"This browser couldn't read the audio in that file. Try a WAV or MP3, or a different browser.",
+ msgSynth:'Using the synth starter.',
+ msgDownload:'Download started: {name}',
+ msgDownloadError:"Couldn't start the download. Try an up-to-date browser.",
+ msgVarsReady:'{count} new variations ready.',
+ msgPlaying:'Playing {name}',
+
+ /* Preset button names (the keys on the left are internal, only edit the right side) */
+ presets:{Original:'Custom',Fuller:'Fuller',Fullest:'Fullest',Deep:'Deep',Crisp:'Crisp','Race car':'Race',Tunnel:'Tunnel','Spool-down':'Spool-down'},
+
+ /* Slider names: "Shape the sound" */
+ shapeLabels:{rumble:'Cut low rumble (0 = off)',top:'Treble limit (20000 = off)',warm:'Warmth',body:'Added body',thump:'Added thump',hiss:'Hiss',speed:'Speed and pitch',tempo:'Tempo (keeps pitch)',pitch:'Pitch (keeps tempo)',fade:'Fade-out (0 = off)',peak:'Peak level (0 = original)',contrast:'Pulse contrast',grit:'Grit',drift:'Slow-down by the end',addWhistle:'Added whistle',whistleHz:'Whistle pitch',room:'Room echo',roomSize:'Room size'},
+ /* Slider names: synth starter */
+ synthLabels:{pulses:'Pulses',rate:'Starting pulses per second',slow:'Slows down by',tone:'Tone (low to high)',air:'Air between pulses',whistle:'Whistle'},
+ /* Slider names: Variations */
+ varLabels:{count:'How many',pitch:'Speed and pitch change',time:'Timing change',gain:'Strength change',tone:'Tone change',weak:'Weak pulse chance',len:'Length change'},
+ /* Units shown next to slider values */
+ units:{hz:'Hz',db:'dB',pct:'%',sec:'s'},
+
+ /* Saved file names (variation files become flutter_var1.wav, flutter_var2.wav, ...) */
+ fileSingle:'turbo_flutter.wav',
+ fileZip:'turbo_flutters.zip',
+ fileVarPrefix:'flutter_var',
+ fileVarShortSuffix:'_short'
+};
+const fmt=(t,v)=>t.replace(/\{(\w+)\}/g,(_,k)=>v[k]);
+document.title=TEXT.pageTitle;
+document.querySelector('meta[name=description]').content=TEXT.pageDescription;
+document.querySelectorAll('[data-t]').forEach(e=>e.textContent=TEXT[e.dataset.t]);
+document.querySelectorAll('[data-aria]').forEach(e=>e.setAttribute('aria-label',TEXT[e.dataset.aria]));
+/* ===================== end of editable text ===================== */
+
+const SR=44100,$=id=>document.getElementById(id);
+/* ---------- DSP ---------- */
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()||1e-9))*Math.cos(6.283185307*r())}
+function noise(n,seed){const r=rng(seed),o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=gauss(r);return o}
+function coef(type,f,q,db=0){const w=2*Math.PI*f/SR,c=Math.cos(w),al=Math.sin(w)/(2*q),A=10**(db/40);let b,a;
+ if(type==='lp'){b=[(1-c)/2,1-c,(1-c)/2];a=[1+al,-2*c,1-al]}
+ else if(type==='hp'){b=[(1+c)/2,-1-c,(1+c)/2];a=[1+al,-2*c,1-al]}
+ else{b=[1+al*A,-2*c,1-al*A];a=[1+al/A,-2*c,1-al/A]}
+ return[b[0]/a[0],b[1]/a[0],b[2]/a[0],a[1]/a[0],a[2]/a[0]]}
+function biq(x,k){const y=new Float32Array(x.length);let z1=0,z2=0;for(let i=0;i<x.length;i++){const v=x[i],o=k[0]*v+z1;z1=k[1]*v-k[3]*o+z2;z2=k[2]*v-k[4]*o;y[i]=o}return y}
+function zero(x,type,f,order=2){const qs=order===4?[.5412,1.3066]:[.7071];let y=x;for(let p=0;p<2;p++){for(const q of qs)y=biq(y,coef(type,f,q));y.reverse()}return y}
+const bandpass=(x,lo,hi,o=2)=>zero(zero(x,'hp',lo,o),'lp',hi,o);
+const rms=x=>{let s=0;for(const v of x)s+=v*v;return Math.sqrt(s/Math.max(1,x.length))};
+const peakAbs=x=>{let m=0;for(const v of x)m=Math.max(m,Math.abs(v));return m};
+function envelope(x){const b=bandpass(x,900,4500,4);for(let i=0;i<b.length;i++)b[i]*=b[i];const e=zero(b,'lp',45);return e.map(v=>Math.sqrt(Math.max(v,0)))}
+function fades(y,inS,outS){const a=Math.min(y.length,inS*SR|0),b=Math.min(y.length,outS*SR|0);for(let i=0;i<a;i++)y[i]*=i/a;for(let i=0;i<b;i++){const c=Math.cos(Math.PI/2*i/b);y[y.length-b+i]*=c*c}}
+function resample(x,speed){const n=Math.floor((x.length-1)/speed),y=new Float32Array(n);for(let i=0;i<n;i++){const p=i*speed,j=p|0;y[i]=x[j]+(x[j+1]-x[j])*(p-j)}return y}
+/* pitch-keeping time stretch (WSOLA): rate>1 = faster and shorter, rate<1 = slower and longer.
+   Overlapping 23 ms chunks are taken from the input at the stretched position, each nudged to line up
+   with the end of the previous chunk so tones stay in phase. Needs no pulse detection. */
+function stretch(x,rate){
+ if(Math.abs(rate-1)<.002)return x;
+ const N=1024,H=256,tol=192,L=x.length,outLen=Math.max(N,Math.floor(L/rate)),xp=new Float32Array(L+2*N);xp.set(x);
+ const cs=new Float64Array(xp.length+1);for(let i=0;i<xp.length;i++)cs[i+1]=cs[i]+xp[i]*xp[i];
+ const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+ const out=new Float32Array(outLen+N),ws=new Float32Array(outLen+N);let prev=0;
+ for(let m=0,o=0;o<outLen;m++,o=m*H){
+  const ideal=Math.min(L-1,Math.round(o*rate));let pos=ideal;
+  if(m>0){const tp=prev+H,lo=Math.max(0,ideal-tol),hi=Math.min(L-1,ideal+tol);
+   const score=(p,st)=>{let c=0;for(let i=0;i<N;i+=st)c+=xp[p+i]*xp[tp+i];return c/Math.sqrt(cs[p+N]-cs[p]+1e-9)};
+   let best=score(ideal,2);for(let p=lo;p<=hi;p+=2){const sc=score(p,2);if(sc>best){best=sc;pos=p}}
+   const c=pos;best=score(c,1);for(let p=Math.max(0,c-2);p<=Math.min(L-1,c+2);p++){if(p===c)continue;const sc=score(p,1);if(sc>best){best=sc;pos=p}}}
+  for(let i=0;i<N;i++){out[o+i]+=win[i]*xp[pos+i];ws[o+i]+=win[i]}prev=pos}
+ const y=new Float32Array(outLen);for(let i=0;i<outLen;i++)y[i]=out[i]/Math.max(ws[i],1e-3);return y}
+/* playback speed ramps from s0 to s1 across the clip (pitch and pulse rate drift together) */
+function glide(x,s0,s1){const lo=Math.min(s0,s1),y=new Float32Array(Math.ceil(x.length/lo)+2),last=x.length-1;let p=0,n=0;
+ while(p<last&&n<y.length){const j=p|0;y[n++]=x[j]+(x[j+1]-x[j])*(p-j);p+=s0+(s1-s0)*p/last}
+ return y.slice(0,n)}
+/* small room: four damped combs and two allpasses, wet level matched to the dry sound, plus a tail */
+function room(x,mix,size){
+ if(!mix)return x;
+ const s=size/100,sc=.6+1.8*s,fb=.6+.2*s,tail=Math.ceil(SR*(.3+1.8*s)),N=x.length+tail,inp=new Float32Array(N),wet=new Float32Array(N);inp.set(x);
+ for(const d0 of[1116,1188,1277,1356]){const d=Math.round(d0*sc),buf=new Float32Array(d);let k=0,st=0;
+  for(let i=0;i<N;i++){const o=buf[k];st=o*.65+st*.35;buf[k]=inp[i]+st*fb;wet[i]+=o;if(++k===d)k=0}}
+ for(const d0 of[556,441]){const d=Math.round(d0*sc),buf=new Float32Array(d);let k=0;
+  for(let i=0;i<N;i++){const o=buf[k],v=wet[i];wet[i]=o-v;buf[k]=v+o*.5;if(++k===d)k=0}}
+ const m=mix/100*(rms(x)||1)/(rms(wet.subarray(0,x.length))||1),out=new Float32Array(N);
+ for(let i=0;i<N;i++)out[i]=inp[i]+wet[i]*m;
+ fades(out,0,Math.min(.15,tail/SR*.5));return out}
+/* true when no slider would change the sound (presets with color:true always process it) */
+const untouched=P=>!P.color&&P.rumble<20&&P.top>=20000&&P.tempo===100&&P.pitch===100&&P.speed===100&&!P.fade&&!P.peak&&
+ !['warm','body','thump','hiss','contrast','grit','drift','addWhistle','room'].some(k=>P[k]);
+/* the selection exactly as it is, only turned down if it would clip in a WAV */
+function asIs(src,s,e){const x=src.slice(Math.round(s*SR),Math.round(e*SR)),pk=peakAbs(x);return pk>1?x.map(v=>v/pk):x}
+function shapeSound(src,s,e,P){
+ if(untouched(P))return asIs(src,s,e);
+ const srcPeak=Math.min(1,peakAbs(src.subarray(Math.round(s*SR),Math.round(e*SR))));
+ const pad0=.2*SR|0,a=Math.round(s*SR),b=Math.round(e*SR);let pad=pad0,len=b-a;
+ let seg=new Float32Array(len+2*pad0);for(let i=0;i<seg.length;i++)seg[i]=src[a-pad0+i]||0;
+ /* tempo and pitch: resample to move the pitch, then stretch the time back so only the intended one changes */
+ const tau=(P.tempo||100)/100,pf=(P.pitch||100)/100;
+ if(tau!==1||pf!==1){if(pf!==1)seg=resample(seg,pf);seg=stretch(seg,tau/pf);pad=Math.round(pad0/tau);len=Math.max(1,seg.length-2*pad)}
+ let base=seg;
+ if(P.rumble>=20)base=zero(base,'hp',P.rumble,4);
+ if(P.top<20000)base=zero(base,'lp',P.top);
+ const env=envelope(seg),em=peakAbs(env)||1,shp=env.map(v=>v*Math.pow(v/em,.3));
+ let y=biq(base,coef('pk',650,.8,P.warm));y=biq(y,coef('pk',1200,1.1,P.warm/2));y=biq(y,coef('pk',5500,.9,P.hiss));
+ const level=rms(base);
+ for(const[amt,lo,hi,seed]of[[P.body/100,300,850,1],[P.thump/100,150,330,2]]){
+  if(!amt)continue;const n=bandpass(noise(seg.length,seed),lo,hi);for(let i=0;i<n.length;i++)n[i]*=shp[i];const r=rms(n)||1;for(let i=0;i<n.length;i++)y[i]+=level*amt*n[i]/r}
+ if(P.addWhistle){const w=new Float32Array(seg.length);let ph=0;
+  for(let i=0;i<w.length;i++){const t=Math.max(0,Math.min(1,(i-pad)/len));ph+=2*Math.PI*P.whistleHz*(1.2-.35*t)/SR;w[i]=Math.sin(ph)*shp[i]}
+  const r=rms(w)||1;for(let i=0;i<w.length;i++)y[i]+=level*P.addWhistle/100*w[i]/r}
+ if(P.contrast){const k=P.contrast/100*.8;for(let i=0;i<y.length;i++)y[i]*=Math.min(3,Math.pow(Math.max(env[i]/em,.03),k))}
+ let o=y.slice(pad,pad+len);
+ if(P.drift)o=glide(o,P.speed/100,P.speed/100*(1-P.drift/100));else if(P.speed!==100)o=resample(o,P.speed/100);
+ fades(o,P.color?.012:0,Math.min(P.fade,o.length/SR*.8));
+ const sorted=o.map(Math.abs).sort(),ref=sorted[Math.floor(sorted.length*.998)]||1;
+ const drive=.9*(1+P.grit/100*2.5);
+ if(P.color)o=o.map(v=>Math.tanh(drive*v/ref));
+ else if(P.grit){const mix=Math.min(1,P.grit/25);o=o.map(v=>(1-mix)*v+mix*ref*Math.tanh(drive*v/ref))}
+ o=room(o,P.room,P.roomSize);
+ /* peak 0 = keep the level of the original selection */
+ const g=(P.peak<0?10**(P.peak/20):srcPeak)/(peakAbs(o)||1);return o.map(v=>v*g)}
+function troughs(x,gap=.038){const e=envelope(x),c=[];for(let i=1;i<e.length-1;i++)if(e[i]<e[i-1]&&e[i]<=e[i+1])c.push(i);
+ c.sort((i,j)=>e[i]-e[j]);const d=gap*SR,k=[];for(const i of c)if(i>d/2&&i<x.length-d/2&&k.every(j=>Math.abs(i-j)>=d))k.push(i);return[0,...k.sort((i,j)=>i-j),x.length]}
+function vary(x,edges,seed,o){
+ const r=rng(seed),clip=(v,m)=>Math.max(-2*m,Math.min(2*m,v)),speed=1+(r()*2-1)*o.pitch/100,n=edges.length-1,nw=[0],g=[],mid=[];
+ for(let i=0;i<n;i++){const st=(1+clip(gauss(r)*o.time/100,o.time/100))/speed;nw.push(nw[i]+(edges[i+1]-edges[i])*st);g.push(clip(gauss(r)*o.gain,o.gain));mid.push((nw[i]+nw[i+1])/2)}
+ if(o.weak)for(let i=1;i<n-1;i++)if(r()<o.weak/100)g[i]-=9+r()*6;
+ const N=Math.floor(nw[n]);let y=new Float32Array(N),s=0,m=0;
+ for(let t=0;t<N;t++){while(s<n-1&&t>=nw[s+1])s++;const p=Math.min(x.length-1,edges[s]+(t-nw[s])/(nw[s+1]-nw[s])*(edges[s+1]-edges[s])),j=p|0,v=x[j]+((x[j+1]??x[j])-x[j])*(p-j);
+  while(m<n-1&&t>mid[m+1])m++;const db=(t<=mid[0]||m>=n-1)?g[m]:g[m]+(g[m+1]-g[m])*Math.max(0,(t-mid[m])/(mid[m+1]-mid[m]));y[t]=v*10**(db/20)}
+ if(o.short){y=y.slice(0,Math.floor(N*.62));fades(y,0,Math.min(.35,y.length/SR*.5))}
+ if(o.len){y=y.slice(0,Math.floor(y.length*(1-r()*o.len/100)));fades(y,0,Math.min(.35,y.length/SR*.5))}
+ if(o.tone){const t=(r()*2-1)*o.tone;y=biq(biq(y,coef('pk',650,.8,t)),coef('pk',5500,.9,-t))}
+ const lim=peakAbs(x),pk=peakAbs(y);if(pk>0){const k=Math.min(lim/pk,rms(x.subarray(0,y.length))/(rms(y)||1));y=y.map(v=>v*k)}return y}
+function synth(P){
+ const r=rng(P.seed),starts=[],pers=[],amps=[];let pos=.07;const n=Math.round(P.pulses);
+ for(let k=0;k<n;k++){const p=k/Math.max(1,n-1),per=1/(P.rate*Math.pow(1-P.slow/100,Math.pow(p,1.3)))*(1+gauss(r)*.05);starts.push(pos);pers.push(per);amps.push(Math.exp(-1.7*p)*(1+gauss(r)*.1)*(k?1:.75));pos+=per}
+ const end=pos+.2,N=Math.ceil((end+.1)*SR),env=new Float32Array(N),bright=new Float32Array(N);
+ starts.forEach((s,k)=>{const per=pers[k];for(let i=s*SR|0;i<Math.min(N,(s+1.7*per)*SR);i++){const u=(i/SR-s)/per;if(u<=0)continue;let v=u<.3?Math.sin(Math.PI/2*u/.3)**2:Math.exp(-(u-.3)/.27);v*=Math.min(1,Math.max(0,(1.7-u)/.4));env[i]+=amps[k]*v;bright[i]=Math.max(bright[i],Math.exp(-(((u-.28)/.3)**2)))}});
+ function swept(mult,q,seed,sweeps){const x=noise(N,seed),y=new Float32Array(N);let lp=0,bp=0,br=0;for(let i=0;i<N;i++){const t=i/SR,fall=1-.28*Math.min(1,t/end);br+=.25*((x[i])-br);const inp=br*2.6;
+  const f=P.tone*mult*fall*(sweeps?.78+.38*Math.min(1,bright[i]):1),gg=Math.tan(Math.PI*f/SR),k=1/q,a1=1/(1+gg*(gg+k)),v1=a1*(bp+gg*(inp-lp)),v2=lp+gg*v1;bp=2*v1-bp;lp=2*v2-lp;y[i]=v1*k}return y}
+ const A=swept(1,2.2,P.seed+1,true),B=swept(2.35,1.8,P.seed+2,true),C=swept(.42,1.3,P.seed+3,false),out=new Float32Array(N);
+ for(let i=0;i<N;i++){const t=i/SR,flow=t<.06?t/.06:Math.max(0,1-.8*(t-.06)/Math.max(.1,pos-.06))*(t>pos?Math.max(0,(end-t)/(end-pos)):1);out[i]=(A[i]+.45*B[i]+.55*C[i])*(env[i]+P.air/100*flow)}
+ const ref=rms(out.subarray(.1*SR|0,.35*SR|0)),h=bandpass(noise(N,P.seed+4),600,3500),hr=rms(h)||1;let ph=0;
+ for(let i=0;i<N;i++){const t=i/SR;ph+=2*Math.PI*(1900+1600*Math.exp(-t/.5))/SR;out[i]+=ref*(.3*h[i]/hr*(1-Math.exp(-t/.015))*Math.exp(-t/.06)+P.whistle/100*Math.sin(ph)*(1-Math.exp(-t/.05))*Math.exp(-t/.3))}
+ const g=.7/(peakAbs(out)||1);return out.map(v=>v*g)}
+/* ---------- denoise (spectral subtraction) ---------- */
+const NFFT=2048,HOPN=512,KB=NFFT/2+1;
+const HW=Float64Array.from({length:NFFT},(_,n)=>Math.sqrt(.5-.5*Math.cos(2*Math.PI*n/NFFT)));
+const BR=new Uint16Array(NFFT),TC=new Float64Array(NFFT/2),TS=new Float64Array(NFFT/2);
+for(let i=0;i<NFFT;i++){let r=0;for(let b=0;b<11;b++)if(i>>b&1)r|=1<<(10-b);BR[i]=r}
+for(let i=0;i<NFFT/2;i++){TC[i]=Math.cos(2*Math.PI*i/NFFT);TS[i]=Math.sin(2*Math.PI*i/NFFT)}
+function fft(re,im,inv){
+ for(let i=0;i<NFFT;i++){const j=BR[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ for(let len=2;len<=NFFT;len<<=1){const h=len>>1,st=NFFT/len;
+  for(let i=0;i<NFFT;i+=len)for(let j=0,k=0;j<h;j++,k+=st){const wr=TC[k],wi=inv?TS[k]:-TS[k],a=i+j,b=a+h,xr=re[b]*wr-im[b]*wi,xi=re[b]*wi+im[b]*wr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi}}}
+/* learn the steady noise level of every frequency from the quietest quarter of the clip */
+function learnNoise(x){
+ if(x.length<NFFT*2)return null;
+ const F=Math.floor((x.length-NFFT)/HOPN)+1,step=Math.max(1,Math.floor(F/600)),fr=[],re=new Float64Array(NFFT),im=new Float64Array(NFFT);
+ for(let f=0;f<F;f+=step){const o=f*HOPN;for(let n=0;n<NFFT;n++){re[n]=x[o+n]*HW[n];im[n]=0}fft(re,im,false);const p=new Float32Array(KB);for(let k=0;k<KB;k++)p[k]=re[k]*re[k]+im[k]*im[k];fr.push(p)}
+ const prof=new Float32Array(KB),col=new Float32Array(fr.length),q=Math.floor(fr.length*.25);
+ for(let k=0;k<KB;k++){for(let i=0;i<fr.length;i++)col[i]=fr[i][k];col.sort();prof[k]=col[q]/.288}
+ const sm=new Float32Array(KB);for(let k=0;k<KB;k++){let a=0,c=0;for(let j=-2;j<=2;j++){const i=k+j;if(i>=0&&i<KB){a+=prof[i];c++}}sm[k]=a/c}
+ return sm}
+const med3=(a,b,c)=>Math.max(Math.min(a,b),Math.min(Math.max(a,b),c));
+/* D: {amt,wind,sens} in percent. Returns a cleaned copy of x (same length). */
+function denoise(x,prof,D){
+ const A0=D.amt/100,W=D.wind/100,sens=D.sens/100;
+ if(!prof||(!A0&&!W))return x;
+ const M=x.length,Z=M+2*NFFT,T=Math.floor((Z-NFFT)/HOPN)+1,al=new Float32Array(KB),fl=new Float32Array(KB),wt=new Float32Array(KB),kw=Math.ceil(1000*NFFT/SR)+1;
+ for(let k=0;k<KB;k++){const f=k*SR/NFFT;wt[k]=f<=600?1:f>=1000?0:(1000-f)/400;const A=Math.max(A0,W*wt[k]);al[k]=4*A;fl[k]=10**(-(4+26*A)/10)}
+ const RE=[],IM=[],PW=[],re=new Float64Array(NFFT),im=new Float64Array(NFFT);
+ for(let t=0;t<T;t++){const o=t*HOPN-NFFT;for(let n=0;n<NFFT;n++){const i=o+n;re[n]=(i>=0&&i<M?x[i]:0)*HW[n];im[n]=0}
+  fft(re,im,false);const r=new Float32Array(KB),m=new Float32Array(KB),pw=new Float32Array(KB);
+  for(let k=0;k<KB;k++){r[k]=re[k];m[k]=im[k];pw[k]=re[k]*re[k]+im[k]*im[k]}RE.push(r);IM.push(m);PW.push(pw)}
+ /* gusty low-frequency wind: follow a slowly moving floor (3x the local minimum over about 0.6 s) */
+ const t0=NFFT/2/HOPN,t1=Math.min(T-1,Math.floor((M+NFFT/2)/HOPN)),R=26,fw=[];
+ if(W>0){const sm=PW.map((_,t)=>{const o=new Float32Array(kw);for(let k=0;k<kw;k++){const a=PW[Math.max(0,t-1)][k],b=PW[t][k],c=PW[Math.min(T-1,t+1)][k];o[k]=(a+b+c)/3}return o});
+  for(let t=0;t<T;t++){const c=Math.max(t0,Math.min(t1,t)),lo=Math.max(t0,c-R),hi=Math.min(t1,c+R),o=new Float32Array(kw);
+   for(let k=0;k<kw;k++){let mn=Infinity;for(let u=lo;u<=hi;u++)mn=Math.min(mn,sm[u][k]);o[k]=3*mn}fw.push(o)}}
+ /* gains: subtract the noise estimate, then remove isolated spikes (median across frequency and time) */
+ const G=[];
+ for(let t=0;t<T;t++){const g=new Float32Array(KB),pw=PW[t];
+  for(let k=0;k<KB;k++){let n=prof[k]*sens;if(W>0&&k<kw)n=Math.max(n,W*wt[k]*fw[t][k]);g[k]=Math.sqrt(Math.max(fl[k],1-al[k]*n/(pw[k]+1e-20)))}
+  const h=new Float32Array(KB);h[0]=g[0];h[KB-1]=g[KB-1];for(let k=1;k<KB-1;k++)h[k]=med3(g[k-1],g[k],g[k+1]);G.push(h)}
+ const out=new Float32Array(Z),prev=new Float32Array(KB).fill(1);
+ for(let t=0;t<T;t++){const a=G[Math.max(0,t-1)],b=G[t],c=G[Math.min(T-1,t+1)],r=RE[t],m=IM[t];
+  for(let k=0;k<KB;k++){const g=Math.max(med3(a[k],b[k],c[k]),.5*prev[k]);prev[k]=g;re[k]=r[k]*g;im[k]=m[k]*g}
+  im[0]=0;im[KB-1]=0;for(let k=1;k<KB-1;k++){re[NFFT-k]=re[k];im[NFFT-k]=-im[k]}
+  fft(re,im,true);const o=t*HOPN;for(let n=0;n<NFFT;n++)out[o+n]+=re[n]/NFFT*HW[n]/2}
+ return out.slice(NFFT,NFFT+M)}
+/* ---------- files ---------- */
+function wav(x){const b=new ArrayBuffer(44+x.length*2),v=new DataView(b),w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+x.length*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,SR,true);v.setUint32(28,SR*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,x.length*2,true);
+ for(let i=0;i<x.length;i++)v.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,x[i]))*32767),true);return new Uint8Array(b)}
+function crc(d){let c=~0;for(const v of d){c^=v;for(let i=0;i<8;i++)c=c>>>1^(0xEDB88320&-(c&1))}return~c>>>0}
+function zipFiles(files){const parts=[],dir=[];let off=0;const enc=new TextEncoder();
+ const rec=(len,f)=>{const u=new Uint8Array(len),v=new DataView(u.buffer);f(v);return u};
+ for(const[name,d]of files){const n=enc.encode(name),c=crc(d);
+  const lh=rec(30,v=>{v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(12,33,true);v.setUint32(14,c,true);v.setUint32(18,d.length,true);v.setUint32(22,d.length,true);v.setUint16(26,n.length,true)});
+  const ch=rec(46,v=>{v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint16(14,33,true);v.setUint32(16,c,true);v.setUint32(20,d.length,true);v.setUint32(24,d.length,true);v.setUint16(28,n.length,true);v.setUint32(42,off,true)});
+  parts.push(lh,n,d);dir.push(ch,n);off+=30+n.length+d.length}
+ const size=dir.reduce((s,u)=>s+u.length,0);
+ const end=rec(22,v=>{v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,size,true);v.setUint32(16,off,true)});
+ return new Blob([...parts,...dir,end])}
+/* ---------- app ---------- */
+const L=TEXT.shapeLabels,Y=TEXT.synthLabels,V=TEXT.varLabels,U=TEXT.units,DL=TEXT.dnLabels;
+const SHAPE=[['rumble',L.rumble,0,900,10,U.hz],['top',L.top,2500,20000,100,U.hz],['warm',L.warm,-6,9,.5,U.db],['body',L.body,0,100,5,U.pct],['thump',L.thump,0,80,5,U.pct],['hiss',L.hiss,-12,6,.5,U.db],['fade',L.fade,0,1000,1,'ms',.001],['peak',L.peak,-12,0,.5,U.db]];
+const SYN=[['pulses',Y.pulses,5,60,1,''],['rate',Y.rate,8,40,.5,''],['slow',Y.slow,0,55,1,U.pct],['tone',Y.tone,350,1300,10,U.hz],['air',Y.air,0,100,1,U.pct],['whistle',Y.whistle,0,25,1,U.pct]];
+const TIME=[['speed',L.speed,75,130,1,U.pct],['tempo',L.tempo,60,160,1,U.pct],['pitch',L.pitch,75,135,1,U.pct]];
+const FX=[['contrast',L.contrast,-50,100,5,U.pct],['grit',L.grit,0,100,5,U.pct],['drift',L.drift,0,30,1,U.pct],['addWhistle',L.addWhistle,0,60,5,U.pct],['whistleHz',L.whistleHz,1000,5000,100,U.hz],['room',L.room,0,60,5,U.pct],['roomSize',L.roomSize,10,100,5,U.pct]];
+const DN=[['amt',DL.amt,0,100,1,U.pct],['wind',DL.wind,0,100,1,U.pct],['sens',DL.sens,50,200,1,U.pct]];
+const VAR=[['count',V.count,2,10,1,''],['pitch',V.pitch,0,10,.5,U.pct],['time',V.time,0,15,1,U.pct],['gain',V.gain,0,3,.1,U.db],['tone',V.tone,0,6,.5,U.db],['weak',V.weak,0,40,5,U.pct],['len',V.len,0,30,5,U.pct]];
+const flat={rumble:350,top:9000,warm:0,body:0,thump:0,hiss:0,speed:100,tempo:100,pitch:100,fade:.35,peak:-3,contrast:0,grit:0,drift:0,addWhistle:0,whistleHz:2500,room:0,roomSize:40,color:true};
+/* Custom (internal name "Original"): no filters at all. "flat" stays the base for the other presets. */
+const raw={...flat,rumble:0,top:20000,fade:0,peak:0,color:false};
+const PRESETS={'Original':raw,'Fuller':{...flat,warm:4,body:35,thump:20,hiss:-3},'Fullest':{...flat,warm:6,body:60,thump:40,hiss:-5},'Deep':{...flat,rumble:220,warm:6,body:50,thump:45,hiss:-7,speed:90},'Crisp':{...flat,rumble:500,top:11000,hiss:2,speed:106},'Race car':{...flat,rumble:250,top:11000,warm:2,body:20,thump:10,hiss:1,contrast:40,grit:35,addWhistle:25,whistleHz:3200},'Tunnel':{...flat,warm:3,body:30,thump:20,hiss:-3,room:40,roomSize:80},'Spool-down':{...flat,warm:3,body:30,thump:15,drift:20,addWhistle:20,whistleHz:2200}};
+const S={shape:{...PRESETS.Original},syn:{pulses:12,rate:15,slow:35,tone:650,air:12,whistle:4,seed:3},v:{count:5,pitch:4,time:0,gain:1.2,tone:1.5,weak:0,len:10},src:null,noise:null,dn:{amt:0,wind:0,sens:100},load:0,isSynth:true,a:0,b:0,vars:[],seed:1};
+try{const m=JSON.parse(localStorage.getItem('fb')||'null');if(m){Object.assign(S.syn,m.syn);Object.assign(S.v,m.v)}}catch(e){}
+const keep=()=>{try{localStorage.setItem('fb',JSON.stringify({syn:S.syn,v:S.v}))}catch(e){}};
+const say=t=>$('msg').textContent=t;
+function knobs(box,spec,obj,after){const el=$(box);el.textContent='';for(const[k,name,min,max,step,unit,sc=1]of spec){
+const l=document.createElement('label');l.className='k';
+const st=unit===U.db?step:1;
+l.innerHTML=`<span>${name}</span><span class="v"><input type="number" class="num" min="${min}" max="${max}" step="${st}" aria-label="${name}"><span>${unit}</span></span><input type="range" id="${box}-${k}" min="${min}" max="${max}" step="${st}">`;
+const r=l.querySelector('input[type=range]'),n=l.querySelector('.num');
+const set=v=>{v=Math.min(max,Math.max(min,+(Math.round(v/st)*st).toFixed(3)));r.value=v;n.value=v;obj[k]=v*sc};
+set(obj[k]/sc);
+r.oninput=()=>set(+r.value);
+r.onchange=()=>{keep();after&&after()};
+n.onchange=()=>{const v=parseFloat(n.value);if(isNaN(v)){n.value=r.value;return}set(v);keep();after&&after()};
+n.onkeydown=e=>{if(e.key==='Enter')n.blur()};
+el.append(l)}}
+function stale(){S.vars=[];$('list').textContent=''}
+function drawShape(){const after=()=>{stale();mark(S.shape.color?null:'Original')};knobs('shapeBox',SHAPE,S.shape,after);knobs('shapeTime',TIME,S.shape,after);knobs('shapeFx',FX,S.shape,after)}
+function mark(n){for(const b of $('presets').children)b.setAttribute('aria-pressed',b.dataset.preset===n)}
+for(const n in PRESETS){const b=document.createElement('button');b.textContent=TEXT.presets[n];b.dataset.preset=n;b.onclick=()=>{S.shape={...PRESETS[n]};if(S.isSynth)S.shape.rumble=Math.min(S.shape.rumble,S.shape.speed<100?90:110);drawShape();mark(n);stale();play(shaped())};$('presets').append(b)}
+function paint(){const c=$('wave'),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;const g=c.getContext('2d');g.scale(d,d);if(!S.src)return;const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),dur=S.src.length/SR,x0=S.a/dur*w,x1=S.b/dur*w;
+ g.fillStyle=css('--sel');g.fillRect(x0,0,x1-x0,h);const m=peakAbs(S.src)||1,per=S.src.length/w;for(let i=0;i<w;i++){let p=0;for(let j=i*per|0;j<(i+1)*per;j++)p=Math.max(p,Math.abs(S.src[j]||0));const bh=Math.max(1,p/m*(h-12));g.fillStyle=css(i>=x0&&i<=x1?'--accent':'--wave');g.fillRect(i,(h-bh)/2,1,bh)}}
+function setSel(a,b){const dur=S.src.length/SR;a=Math.max(0,Math.min(a,dur-.2));b=Math.max(a+.2,Math.min(b,dur,a+(S.isSynth?dur:8)));S.a=a;S.b=b;$('start').value=a.toFixed(2);$('end').value=b.toFixed(2);stale();paint()}
+function runSynth(){S.src=synth(S.syn);setSel(0,S.src.length/SR)}
+function useSynth(){S.isSynth=true;S.noise=null;$('dnBox').hidden=true;$('synthBox').hidden=false;$('useSynth').setAttribute('aria-pressed','true');S.shape={...PRESETS.Original};drawShape();mark('Original');runSynth()}
+let ac,node;
+function stop(){try{node&&node.stop()}catch(e){}node=null}
+function play(x){stop();ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();const b=ac.createBuffer(1,x.length,SR);b.getChannelData(0).set(x);node=ac.createBufferSource();node.buffer=b;node.connect(ac.destination);node.start()}
+/* denoise only the selection plus the 0.2 s margin the shaper reads; reuse the result until something changes */
+let dnKey='',dnVal=null;
+function clean(){
+ if(S.isSynth||!S.noise||(!S.dn.amt&&!S.dn.wind))return{x:S.src,a:S.a,b:S.b};
+ const key=[S.load,S.a,S.b,S.dn.amt,S.dn.wind,S.dn.sens].join();
+ if(key!==dnKey){const pad=.2*SR|0,a=Math.round(S.a*SR),b=Math.round(S.b*SR),lo=Math.max(0,a-pad),hi=Math.min(S.src.length,b+pad);
+  dnVal={x:denoise(S.src.subarray(lo,hi),S.noise,S.dn),a:(a-lo)/SR,b:(b-lo)/SR};dnKey=key}
+ return dnVal}
+const shaped=()=>{const c=clean();return shapeSound(c.x,c.a,c.b,S.shape)};
+$('file').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;stop();say(fmt(TEXT.msgReading,{name:f.name}));
+ try{const buf=await new OfflineAudioContext(1,1,SR).decodeAudioData(await f.arrayBuffer());if(buf.duration>600){say(TEXT.msgTooLong);return}
+  const m=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<m.length;i++)m[i]+=d[i]/buf.numberOfChannels}
+  if(m.length<.3*SR){say(TEXT.msgTooShort);return}
+  const prof=learnNoise(m);S.noise=prof;S.load++;dnKey='';$('dnBox').hidden=!prof;
+  S.src=m;S.isSynth=false;$('synthBox').hidden=true;$('useSynth').setAttribute('aria-pressed','false');S.dn.amt=0;S.dn.wind=0;knobs('dnKnobs',DN,S.dn,stale);S.shape={...PRESETS.Original};drawShape();mark('Original');
+  const d=m.length/SR;setSel(d>3?(d-2)/2:0,d>3?(d+2)/2:d);say(fmt(TEXT.msgLoaded,{name:f.name}))}
+ catch(e){say(TEXT.msgReadError)}
+ ev.target.value=''};
+let down=null;const at=e=>{const r=$('wave').getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*S.src.length/SR};
+$('wave').onpointerdown=e=>{down=at(e);$('wave').setPointerCapture(e.pointerId)};
+$('wave').onpointermove=e=>{if(down===null)return;const t=at(e);if(Math.abs(t-down)>.05)setSel(Math.min(t,down),Math.max(t,down))};
+$('wave').onpointerup=$('wave').onpointercancel=()=>down=null;
+$('start').onchange=$('end').onchange=()=>setSel(+$('start').value||0,+$('end').value||0);
+$('useSynth').onclick=()=>{useSynth();say(TEXT.msgSynth)};
+$('playRaw').onclick=()=>play(S.src.slice(S.a*SR|0,S.b*SR|0));
+$('playClean').onclick=()=>{const c=clean();play(c.x.slice(Math.round(c.a*SR),Math.round(c.b*SR)))};
+$('play').onclick=()=>play(shaped());$('stop').onclick=stop;
+function browserSave(filename,data){const url=URL.createObjectURL(new Blob([data],{type:filename.endsWith('.zip')?'application/zip':'audio/wav'})),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say(fmt(TEXT.msgDownload,{name:filename}))}
+function saveFile(filename,data){try{browserSave(filename,data)}catch(e){say(TEXT.msgDownloadError)}}
+$('save').onclick=()=>saveFile(TEXT.fileSingle,new Blob([wav(shaped())]));
+function makeVars(){const base=shaped(),edges=troughs(base,S.isSynth?Math.min(.038,.9/S.syn.rate):.038);S.vars=[];stale();
+ for(let i=0;i<S.v.count;i++){const short=i===S.v.count-1&&S.v.count>2,x=vary(base,edges,S.seed++*97+i,{...S.v,short}),name=`${TEXT.fileVarPrefix}${i+1}${short?TEXT.fileVarShortSuffix:''}.wav`;S.vars.push({name,x});
+  const li=document.createElement('li'),b=document.createElement('b'),p=document.createElement('button'),s=document.createElement('button');b.textContent=`${name}  ${(x.length/SR).toFixed(2)}${TEXT.secondsUnit}`;p.textContent=TEXT.listPlay;p.onclick=()=>play(x);s.textContent=TEXT.listSave;s.onclick=()=>saveFile(name,new Blob([wav(x)]));li.append(b,p,s);$('list').append(li)}}
+$('make').onclick=()=>{makeVars();say(fmt(TEXT.msgVarsReady,{count:S.vars.length}))};
+let last=-1;$('rand').onclick=()=>{if(!S.vars.length)makeVars();let i;do{i=Math.random()*S.vars.length|0}while(i===last&&S.vars.length>1);last=i;play(S.vars[i].x);say(fmt(TEXT.msgPlaying,{name:S.vars[i].name}))};
+$('zip').onclick=()=>{if(!S.vars.length)makeVars();saveFile(TEXT.fileZip,zipFiles(S.vars.map(v=>[v.name,wav(v.x)])))};
+knobs('dnKnobs',DN,S.dn,stale);knobs('synthBox',SYN,S.syn,runSynth);knobs('varBox',VAR,S.v,stale);
+useSynth();
+addEventListener('resize',paint);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paint);
+</script>
+</body>
+</html>
