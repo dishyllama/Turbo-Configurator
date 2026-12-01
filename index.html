@@ -57,7 +57,9 @@ button:disabled:hover{border-color:var(--line)}
 
 <main>
 <header><h1><span data-t="titleMain"></span> <span data-t="titleAccent"></span></h1>
-<p data-t="intro"></p></header>
+<p data-t="intro"></p>
+<div class="row" style="margin-top:12px"><button id="projSave" data-t="projSave"></button><label class="file"><span data-t="projLoad"></span><input type="file" id="projLoad" accept=".json,application/json"></label></div>
+<p class="mute" data-t="projNote" style="margin-top:6px"></p></header>
 
 <section><h2 data-t="sourceHeading"></h2>
 <div class="row">
@@ -116,6 +118,7 @@ button:disabled:hover{border-color:var(--line)}
 <section><h2 data-t="varHeading"></h2>
 <p class="mute" data-t="varNote"></p>
 <div class="knobs" id="varBox"></div>
+<div class="row"><label class="check"><input type="checkbox" id="varPulses"><span data-t="pulseEdgesLabel"></span></label><label class="check"><input type="checkbox" id="varShort"><span data-t="shortLabel"></span></label></div>
 <div class="row"><button class="go" id="make" data-t="makeButton"></button><button id="rand" data-t="randButton"></button><button id="zip" data-t="zipButton"></button></div>
 <ul id="list"></ul>
 <p class="mute" data-t="randNote"></p>
@@ -172,7 +175,7 @@ const TEXT={
  secondsUnit:' s',              // shown after each variation's length
 
  /* Footer */
- madeBy:'Made By DeNard • V9.1',
+ madeBy:'Made By DeNard • V10',
 
  /* Status messages (shown under the panels) */
  msgReading:'Reading {name}…',
@@ -228,7 +231,16 @@ const TEXT={
  fileSingle:'turbo_flutter.wav',
  fileZip:'turbo_flutters.zip',
  fileVarPrefix:'flutter_var',
- fileVarShortSuffix:'_short'
+ fileVarShortSuffix:'_short',
+ fileProject:'turbo_project.json',
+ projSave:'Save project',projLoad:'Load project',
+ projNote:"A project file holds all settings, the selection and your pulse edits. For a loaded recording it does not contain the audio itself, so load the same recording again when opening it.",
+ pulseEdgesLabel:'Use my pulse editor boundaries for variations',
+ shortLabel:'Make the last variation a shortened one (adds _short)',
+ msgProjBad:"That doesn't look like a valid Turbo Configurator project file.",
+ msgProjNeedFile:'This project uses the recording "{name}". Load that same file now and the project will be applied.',
+ msgProjLoaded:'Project loaded.',
+ msgProjPulseBad:'Project loaded, but its pulse edits did not fit this recording and were skipped.'
 };
 const fmt=(t,v)=>t.replace(/\{(\w+)\}/g,(_,k)=>v[k]);
 document.title=TEXT.pageTitle;
@@ -510,9 +522,10 @@ const flat={rumble:350,top:9000,warm:0,body:0,thump:0,hiss:0,speed:100,tempo:100
 /* Custom (internal name "Original"): no filters at all. "flat" stays the base for the other presets. */
 const raw={...flat,rumble:0,top:20000,fade:0,peak:0,color:false};
 const PRESETS={'Original':raw,'Fuller':{...flat,warm:4,body:35,thump:20,hiss:-3},'Fullest':{...flat,warm:6,body:60,thump:40,hiss:-5},'Deep':{...flat,rumble:220,warm:6,body:50,thump:45,hiss:-7,speed:90},'Crisp':{...flat,rumble:500,top:11000,hiss:2,speed:106},'Race car':{...flat,rumble:250,top:11000,warm:2,body:20,thump:10,hiss:1,contrast:40,grit:35,addWhistle:25,whistleHz:3200},'Tunnel':{...flat,warm:3,body:30,thump:20,hiss:-3,room:40,roomSize:80},'Spool-down':{...flat,warm:3,body:30,thump:15,drift:20,addWhistle:20,whistleHz:2200}};
-const S={shape:{...PRESETS.Original},syn:{pulses:12,rate:15,slow:35,tone:650,air:12,whistle:4,seed:3},v:{count:5,pitch:4,time:0,gain:1.2,tone:1.5,weak:0,weakAmt:12,len:10},src:null,srcId:0,pe:null,psel:null,cursor:null,sens:50,noise:null,dn:{amt:0,wind:0,sens:100},load:0,isSynth:true,a:0,b:0,vars:[],seed:1};
-try{const m=JSON.parse(localStorage.getItem('fb')||'null');if(m){Object.assign(S.syn,m.syn);Object.assign(S.v,m.v)}}catch(e){}
-const keep=()=>{try{localStorage.setItem('fb',JSON.stringify({syn:S.syn,v:S.v}))}catch(e){}};
+const S={shape:{...PRESETS.Original},syn:{pulses:12,rate:15,slow:35,tone:650,air:12,whistle:4,seed:3},v:{count:5,pitch:4,time:0,gain:1.2,tone:1.5,weak:0,weakAmt:12,len:10,shortLast:true,usePulses:true},src:null,srcId:0,pe:null,psel:null,cursor:null,sens:50,noise:null,dn:{amt:0,wind:0,sens:100},load:0,isSynth:true,a:0,b:0,vars:[],seed:1};
+const STORE='turboConfigurator.settings.v9';
+try{const m=JSON.parse(localStorage.getItem(STORE)||'null');if(m){Object.assign(S.syn,m.syn);Object.assign(S.v,m.v)}}catch(e){}
+const keep=()=>{try{localStorage.setItem(STORE,JSON.stringify({syn:S.syn,v:S.v}))}catch(e){}};
 const say=t=>$('msg').textContent=t;
 function knobs(box,spec,obj,after){const el=$(box);el.textContent='';for(const[k,name,min,max,step,unit,sc=1]of spec){
 const l=document.createElement('label');l.className='k';
@@ -557,8 +570,8 @@ $('file').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;stop();say
   const m=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<m.length;i++)m[i]+=d[i]/buf.numberOfChannels}
   if(m.length<.3*SR){say(TEXT.msgTooShort);return}
   const prof=learnNoise(m);S.noise=prof;S.load++;dnKey='';$('dnBox').hidden=!prof;
-  S.src=m;S.srcId++;resetPulses();S.isSynth=false;$('synthBox').hidden=true;$('useSynth').setAttribute('aria-pressed','false');S.dn.amt=0;S.dn.wind=0;knobs('dnKnobs',DN,S.dn,noiseChanged);S.shape={...PRESETS.Original};drawShape();mark('Original');
-  const d=m.length/SR;setSel(d>3?(d-2)/2:0,d>3?(d+2)/2:d);say(fmt(TEXT.msgLoaded,{name:f.name}))}
+  S.src=m;S.fileName=f.name;S.srcId++;resetPulses();S.isSynth=false;$('synthBox').hidden=true;$('useSynth').setAttribute('aria-pressed','false');S.dn.amt=0;S.dn.wind=0;knobs('dnKnobs',DN,S.dn,noiseChanged);S.shape={...PRESETS.Original};drawShape();mark('Original');
+  const d=m.length/SR;setSel(d>3?(d-2)/2:0,d>3?(d+2)/2:d);say(fmt(TEXT.msgLoaded,{name:f.name}));if(S.pending&&S.pending.source.type==='file'&&S.pending.source.length===m.length)tryApply(S.pending)}
  catch(e){say(TEXT.msgReadError)}
  ev.target.value=''};
 let down=null;const at=e=>{const r=$('wave').getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*S.src.length/SR};
@@ -570,11 +583,11 @@ $('useSynth').onclick=()=>{useSynth();say(TEXT.msgSynth)};
 $('playRaw').onclick=()=>play(S.src.slice(S.a*SR|0,S.b*SR|0));
 $('playClean').onclick=()=>{const c=clean();play(c.x.slice(Math.round(c.a*SR),Math.round(c.b*SR)))};
 $('play').onclick=()=>play(shaped());$('stop').onclick=stop;
-function browserSave(filename,data){const url=URL.createObjectURL(new Blob([data],{type:filename.endsWith('.zip')?'application/zip':'audio/wav'})),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say(fmt(TEXT.msgDownload,{name:filename}))}
+function browserSave(filename,data){const url=URL.createObjectURL(new Blob([data],{type:filename.endsWith('.zip')?'application/zip':filename.endsWith('.json')?'application/json':'audio/wav'})),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say(fmt(TEXT.msgDownload,{name:filename}))}
 function saveFile(filename,data){try{browserSave(filename,data)}catch(e){say(TEXT.msgDownloadError)}}
 $('save').onclick=()=>saveFile(TEXT.fileSingle,new Blob([wav(shaped())]));
-function makeVars(){const base=shaped(),edges=troughs(base,S.isSynth?Math.min(.038,.9/S.syn.rate):.038);S.vars=[];stale();
- for(let i=0;i<S.v.count;i++){const short=i===S.v.count-1&&S.v.count>2,x=vary(base,edges,S.seed++*97+i,{...S.v,short}),name=`${TEXT.fileVarPrefix}${i+1}${short?TEXT.fileVarShortSuffix:''}.wav`;S.vars.push({name,x});
+function makeVars(){const base=shaped(),edges=(S.v.usePulses!==false&&pulseEdges(base))||troughs(base,S.isSynth?Math.min(.038,.9/S.syn.rate):.038);S.vars=[];stale();
+ for(let i=0;i<S.v.count;i++){const short=S.v.shortLast!==false&&i===S.v.count-1&&S.v.count>2,x=vary(base,edges,S.seed++*97+i,{...S.v,short}),name=`${TEXT.fileVarPrefix}${String(i+1).padStart(2,'0')}${short?TEXT.fileVarShortSuffix:''}.wav`;S.vars.push({name,x});
   const li=document.createElement('li'),b=document.createElement('b'),p=document.createElement('button'),s=document.createElement('button');b.textContent=`${name}  ${(x.length/SR).toFixed(2)}${TEXT.secondsUnit}`;p.textContent=TEXT.listPlay;p.onclick=()=>play(x);s.textContent=TEXT.listSave;s.onclick=()=>saveFile(name,new Blob([wav(x)]));li.append(b,p,s);$('list').append(li)}}
 $('make').onclick=()=>{makeVars();say(fmt(TEXT.msgVarsReady,{count:S.vars.length}))};
 let last=-1;$('rand').onclick=()=>{if(!S.vars.length)makeVars();let i;do{i=Math.random()*S.vars.length|0}while(i===last&&S.vars.length>1);last=i;play(S.vars[i].x);say(fmt(TEXT.msgPlaying,{name:S.vars[i].name}))};
@@ -706,6 +719,59 @@ $('pZoomOut').disabled=true;
 knobs('pSens',[['sens',TEXT.pulse.sensitivity,0,100,1,'']],S,()=>{if(!S.pe){stale();drawPulses()}});
 knobs('dnKnobs',DN,S.dn,noiseChanged);knobs('synthBox',SYN,S.syn,runSynth);knobs('varBox',VAR,S.v,stale);
 useSynth();
+
+/* ---------- variations follow the pulse editor ---------- */
+/* maps a position in the edited selection to where it ends up after Shape the sound (tempo, speed, slow-down) */
+function shapeMap(P,len){
+ if(untouched(P))return v=>v;
+ const tau=(P.tempo||100)/100,sp=P.speed/100,l1=len/tau;
+ if(P.drift){const s1=sp*(1-P.drift/100),k=(s1-sp)/Math.max(1,l1-1);
+  return v=>{const p=v/tau;return Math.abs(k)<1e-9?p/sp:Math.log(Math.max(1e-6,1+k*p/sp))/k}}
+ return v=>v/tau/sp}
+/* pulse boundaries from the editor, placed on the shaped sound; null means "use automatic detection" */
+function pulseEdges(base){
+ const st=pulses();if(st.slots.length<2)return null;
+ const map=shapeMap(S.shape,st.y.length),N=base.length,out=[0];
+ for(let i=1;i<st.slots.length;i++){const e=Math.round(map(st.slots[i].start));if(e-out[out.length-1]>=MINP&&N-e>=MINP)out.push(e)}
+ out.push(N);return out.length>2?out:null}
+const VCHECKS=[['varPulses','usePulses'],['varShort','shortLast']];
+function syncVarChecks(){for(const[id,key]of VCHECKS)$(id).checked=S.v[key]!==false}
+for(const[id,key]of VCHECKS)$(id).onchange=()=>{S.v[key]=$(id).checked;keep();stale()};
+syncVarChecks();
+
+/* ---------- project save / load ---------- */
+const PROJ_VER=1;
+function projectData(){
+ const preset=[...$('presets').children].find(b=>b.getAttribute('aria-pressed')==='true')?.dataset.preset||null;
+ return{app:'turbo-configurator',version:PROJ_VER,saved:new Date().toISOString(),
+  source:S.isSynth?{type:'synth'}:{type:'file',name:S.fileName||'',length:S.src.length},
+  syn:{...S.syn},shape:{...S.shape},preset,v:{...S.v},dn:{...S.dn},sens:S.sens,
+  selection:{a:S.a,b:S.b},pe:S.pe}}
+function adopt(dst,from,ref){if(!from||typeof from!=='object')return;for(const k in ref)if(typeof from[k]===typeof ref[k]&&(typeof from[k]!=='number'||isFinite(from[k])))dst[k]=from[k]}
+function pulseListOk(list,max){return Array.isArray(list)&&list.every(q=>q&&typeof q.id==='string'&&Number.isInteger(q.s0)&&Number.isInteger(q.s1)&&q.s0>=0&&q.s1>q.s0&&(max===null||q.s1<=max))}
+function applyProject(p){
+ if(!p||p.app!=='turbo-configurator'||typeof p.version!=='number'||!p.source){say(TEXT.msgProjBad);return false}
+ const file=p.source.type==='file';
+ if(file&&(S.isSynth||S.src.length!==p.source.length)){S.pending=p;say(fmt(TEXT.msgProjNeedFile,{name:p.source.name||'?'}));return false}
+ S.pending=null;stop();
+ adopt(S.v,p.v,S.v);adopt(S.syn,p.syn,S.syn);
+ if(file){adopt(S.dn,p.dn,S.dn);knobs('dnKnobs',DN,S.dn,noiseChanged)}
+ else{knobs('synthBox',SYN,S.syn,runSynth);useSynth()}
+ S.shape={...PRESETS.Original};adopt(S.shape,p.shape,PRESETS.Original);drawShape();mark(p.preset in PRESETS?p.preset:null);
+ S.sens=typeof p.sens==='number'?Math.max(0,Math.min(100,p.sens)):50;
+ knobs('pSens',[['sens',TEXT.pulse.sensitivity,0,100,1,'']],S,()=>{if(!S.pe){stale();drawPulses()}});
+ knobs('varBox',VAR,S.v,stale);syncVarChecks();
+ resetPulses();found={};state={};
+ const sel=p.selection;if(sel&&isFinite(sel.a)&&isFinite(sel.b)&&sel.b>sel.a)setSel(sel.a,sel.b);else setSel(S.a,S.b);
+ let pulseNote=false;
+ if(p.pe&&p.pe.list&&p.pe.list.length){
+  if(pulseListOk(p.pe.list,file?S.src.length:null)&&(file||Array.isArray(p.pe.basis)))
+   S.pe={list:p.pe.list.map(q=>({...NOEDIT,...q})),basis:file?null:p.pe.basis};
+  else pulseNote=true}
+ S.psel=null;stale();drawPulses();say(pulseNote?TEXT.msgProjPulseBad:TEXT.msgProjLoaded);return true}
+const tryApply=p=>{try{return applyProject(p)}catch(e){say(TEXT.msgProjBad);return false}};
+$('projSave').onclick=()=>saveFile(TEXT.fileProject,JSON.stringify(projectData(),null,1));
+$('projLoad').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;try{tryApply(JSON.parse(await f.text()))}catch(e){say(TEXT.msgProjBad)}ev.target.value=''};
 const repaint=()=>{paint();paintPulses()};
 addEventListener('resize',repaint);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',repaint);
 </script>
